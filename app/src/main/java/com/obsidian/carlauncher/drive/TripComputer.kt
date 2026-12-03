@@ -11,6 +11,12 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -109,6 +115,19 @@ object TripComputer {
         private set
     var gpsState = GpsState.DISABLED
         private set
+
+    /** Diagnostic counters for GPS troubleshooting. */
+    var fixCount: Long = 0
+        private set
+    var lastFixProvider: String? = null
+        private set
+    var lastFixAccuracy: Float = 0f
+        private set
+    var lastFixAtMs: Long = 0L
+        private set
+    var registeredProviders: List<String> = emptyList()
+        private set
+
     /** The last finished drive, or null before the first one. */
     var previous: Trip? = null
         private set
@@ -135,6 +154,10 @@ object TripComputer {
     private var totalM = 0.0
 
     private var screenOn = true
+    private val locationProviders = mutableListOf<String>()
+    private var fusedClient: FusedLocationProviderClient? = null
+    private var fusedCallback: LocationCallback? = null
+    private var useFused: Boolean = false
     private var listening = false
     private var lastFix: Location? = null
     private var lastFixAt = 0L
@@ -154,6 +177,11 @@ object TripComputer {
         load(app)
         if (appContext == null) {
             appContext = app
+            try {
+                fusedClient = LocationServices.getFusedLocationProviderClient(app)
+            } catch (e: Exception) {
+                fusedClient = null
+            }
             screenOn = app.getSystemService(PowerManager::class.java).isInteractive
             app.registerReceiver(screenReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -339,15 +367,59 @@ object TripComputer {
     private fun startGps(context: Context) {
         if (listening) return
         if (!hasPermission(context)) return
-        try {
-            locationManager(context).requestLocationUpdates(
-                LocationManager.GPS_PROVIDER, GPS_INTERVAL_MS, 0f, locationListener, Looper.getMainLooper(),
-            )
-        } catch (e: SecurityException) {
-            gpsState = GpsState.NO_PERMISSION
-            return
-        } catch (e: IllegalArgumentException) {
-            // This device has no GPS provider.
+        val client = fusedClient
+        if (client != null) {
+            try {
+                val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, GPS_INTERVAL_MS)
+                    .setMinUpdateIntervalMillis(GPS_INTERVAL_MS)
+                    .build()
+                val callback = object : LocationCallback() {
+                    override fun onLocationResult(result: LocationResult) {
+                        for (loc in result.locations) onFix(loc)
+                    }
+                }
+                fusedCallback = callback
+                client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                useFused = true
+                locationProviders.clear()
+                locationProviders += "fused"
+                registeredProviders = listOf("fused")
+                listening = true
+                beginCounting()
+                lastFixAt = 0L
+                gpsState = GpsState.WAITING
+                handler.removeCallbacks(ticker)
+                handler.postDelayed(ticker, TICK_MS)
+                return
+            } catch (e: Exception) {
+                // Fall through to LocationManager.
+                useFused = false
+                fusedCallback = null
+            }
+        }
+        val lm = locationManager(context)
+        val candidates = lm.getProviders(true).ifEmpty {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        }
+        locationProviders.clear()
+        var started = false
+        for (provider in candidates) {
+            if (!lm.isProviderEnabled(provider)) continue
+            try {
+                lm.requestLocationUpdates(
+                    provider, GPS_INTERVAL_MS, 0f, locationListener, Looper.getMainLooper(),
+                )
+                locationProviders += provider
+                started = true
+            } catch (e: SecurityException) {
+                gpsState = GpsState.NO_PERMISSION
+                return
+            } catch (e: IllegalArgumentException) {
+                // This provider is not available; try the next one.
+            }
+        }
+        registeredProviders = locationProviders.toList()
+        if (!started) {
             gpsState = GpsState.OFF
             return
         }
@@ -363,7 +435,20 @@ object TripComputer {
         if (!listening) return
         listening = false
         handler.removeCallbacks(ticker)
-        appContext?.let { locationManager(it).removeUpdates(locationListener) }
+        if (useFused) {
+            fusedCallback?.let { cb -> fusedClient?.removeLocationUpdates(cb) }
+            fusedCallback = null
+            useFused = false
+        } else {
+            appContext?.let { ctx ->
+                val lm = locationManager(ctx)
+                for (provider in locationProviders.toList()) {
+                    try { lm.removeUpdates(locationListener) } catch (e: Exception) { }
+                }
+            }
+        }
+        locationProviders.clear()
+        registeredProviders = emptyList()
         lastFix = null
         lastRawKmh = 0f
         speedKmh = null
@@ -389,9 +474,21 @@ object TripComputer {
 
     private fun onFix(fix: Location) {
         lastFixAt = SystemClock.elapsedRealtime()
+        fixCount++
+        lastFixProvider = fix.provider
+        lastFixAccuracy = fix.accuracy
+        lastFixAtMs = System.currentTimeMillis()
         gpsState = GpsState.OK
-        val rawKmh = if (fix.hasSpeed()) fix.speed * MS_TO_KMH else 0f
-        val kmh = if (rawKmh < STANDSTILL_KMH) 0 else rawKmh.roundToInt()
+        val impliedKmh = lastFix?.let { prev ->
+            val seconds = if (prev.elapsedRealtimeNanos > 0 && fix.elapsedRealtimeNanos > 0) {
+                (fix.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9
+            } else {
+                (fix.time - prev.time) / 1000.0
+            }
+            if (seconds > 0) (prev.distanceTo(fix).toDouble() / seconds * MS_TO_KMH).toFloat() else 0f
+        } ?: 0f
+        val rawKmh = if (fix.hasSpeed() && fix.speed > 0f) fix.speed * MS_TO_KMH else impliedKmh
+        val kmh = if (rawKmh < STANDSTILL_KMH) 0 else rawKmh.coerceAtMost(MAX_PLAUSIBLE_KMH).roundToInt()
         speedKmh = kmh
         if ((!fix.hasAccuracy() || fix.accuracy <= MAX_ACCURACY_M) && rawKmh <= MAX_PLAUSIBLE_KMH) {
             addDistance(fix, rawKmh)
@@ -457,8 +554,10 @@ object TripComputer {
         listeners.toList().forEach { it() }
     }
 
-    private fun gpsEnabled(context: Context) = try {
-        locationManager(context).isProviderEnabled(LocationManager.GPS_PROVIDER)
+    private fun gpsEnabled(context: Context): Boolean = try {
+        if (useFused) fusedClient != null else
+            locationProviders.any { locationManager(context).isProviderEnabled(it) } ||
+                locationManager(context).getProviders(true).isNotEmpty()
     } catch (e: RuntimeException) {
         false
     }
@@ -513,4 +612,27 @@ object TripComputer {
         putLong(key, java.lang.Double.doubleToRawLongBits(value))
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Human-readable GPS diagnostics for the settings page. */
+    fun gpsDiagnostics(context: Context): String {
+        load(context)
+        val lm = locationManager(context)
+        val lmAll = try { lm.allProviders } catch (e: Exception) { emptyList() }
+        val lmEnabled = try { lm.getProviders(true) } catch (e: Exception) { emptyList() }
+        val providers = if (useFused) listOf("fused") + lmAll else lmAll
+        val enabled = if (useFused) listOf("fused") + lmEnabled else lmEnabled
+        val age = if (lastFixAtMs > 0) (System.currentTimeMillis() - lastFixAtMs) / 1000 else -1
+        return buildString {
+            append("state=").append(gpsState)
+            append("  enabled=").append(enabled.joinToString())
+            append("  all=").append(providers.joinToString())
+            append("\nfixes=").append(fixCount)
+            append("  last=").append(if (age >= 0) "${age}s ago" else "none")
+            append("  provider=").append(lastFixProvider ?: "-")
+            append("  acc=").append(if (lastFixAccuracy > 0) "${lastFixAccuracy}m" else "-")
+            append("\nspeed=").append(speedKmh ?: "-")
+            append("  registered=").append(registeredProviders.joinToString().ifEmpty { "-" })
+            append("\npermission=").append(hasPermission(context))
+        }
+    }
 }

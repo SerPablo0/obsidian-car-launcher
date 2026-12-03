@@ -23,6 +23,8 @@ import android.widget.TextView
 import com.obsidian.carlauncher.AppLauncher
 import com.obsidian.carlauncher.R
 import com.obsidian.carlauncher.system.AutoStart
+import com.obsidian.carlauncher.music.Lyrics
+import com.obsidian.carlauncher.music.MusicActivity
 import com.obsidian.carlauncher.widget.LineProgressView
 
 /**
@@ -35,6 +37,7 @@ class NowPlayingController(private val activity: Activity, root: View) {
     private val source: TextView = root.findViewById(R.id.source)
     private val title: TextView = root.findViewById(R.id.title)
     private val artist: TextView = root.findViewById(R.id.artist)
+    private val lyric: TextView = root.findViewById(R.id.lyric)
     private val art: ImageView = root.findViewById(R.id.art)
     private val artPlaceholder: View = root.findViewById(R.id.art_placeholder)
     private val progress: LineProgressView = root.findViewById(R.id.progress)
@@ -49,6 +52,7 @@ class NowPlayingController(private val activity: Activity, root: View) {
     private var controller: MediaController? = null
     private var shownArt: Bitmap? = null
     private var started = false
+    private var lyricsLines: List<Lyrics.Line> = emptyList()
 
     /** NWD's own radio / BT / USB players, which have no media session. */
     private val nwd = NwdMedia
@@ -127,8 +131,10 @@ class NowPlayingController(private val activity: Activity, root: View) {
     }
 
     private fun pickSession(sessions: List<MediaController>): MediaController? =
-        sessions.firstOrNull { it.packageName == SPOTIFY && it.isPlaying }
+        sessions.firstOrNull { it.packageName == OBSIDIAN_PACKAGE && it.isPlaying }
+            ?: sessions.firstOrNull { it.packageName == SPOTIFY && it.isPlaying }
             ?: sessions.firstOrNull { it.isPlaying }
+            ?: sessions.firstOrNull { it.packageName == OBSIDIAN_PACKAGE }
             ?: sessions.firstOrNull { it.packageName == SPOTIFY }
             ?: sessions.firstOrNull()
 
@@ -164,6 +170,21 @@ class NowPlayingController(private val activity: Activity, root: View) {
         title.text = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         artist.text = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        // Lyrics: only for Obsidian Music (cached; no download on home screen).
+        val obsidian = current.packageName.contains("obsidian", ignoreCase = true)
+        if (obsidian) {
+            val t = title.text.toString()
+            val a = artist.text.toString()
+            lyricsLines = Lyrics.loadByTitleArtist(activity, t, a)?.lines ?: emptyList()
+        } else {
+            lyricsLines = emptyList()
+        }
+        if (lyricsLines.isNotEmpty()) {
+            lyric.visibility = View.VISIBLE
+        } else {
+            lyric.visibility = View.GONE
+            lyric.text = ""
+        }
         showArt(
             metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -195,6 +216,9 @@ class NowPlayingController(private val activity: Activity, root: View) {
         source.setText(if (info.isRadio) R.string.now_playing_source_radio else R.string.now_playing_source_nwd)
         title.text = info.title
         artist.text = info.subtitle
+        lyric.visibility = View.GONE
+        lyric.text = ""
+        lyricsLines = emptyList()
         showArt(null)
         setPlaceholder(if (info.isRadio) R.drawable.ic_radio else R.drawable.ic_music)
         // NWD broadcasts only while a source is playing.
@@ -232,6 +256,11 @@ class NowPlayingController(private val activity: Activity, root: View) {
         if (!progress.isDragging) progress.fraction = if (total > 0) elapsed.toFloat() / total else 0f
         position.text = formatTime(elapsed)
         duration.text = if (total > 0) formatTime(total) else ""
+        // Update current lyric line.
+        if (lyricsLines.isNotEmpty()) {
+            val line = Lyrics.currentLine(lyricsLines, elapsed)
+            if (line != null && line != lyric.text.toString()) lyric.text = line
+        }
     }
 
     private fun seekTo(target: MediaController, positionMs: Long) {
@@ -245,6 +274,9 @@ class NowPlayingController(private val activity: Activity, root: View) {
         source.setText(R.string.now_playing_idle_source)
         title.setText(R.string.now_playing_idle_title)
         artist.setText(R.string.now_playing_idle_subtitle)
+        lyric.visibility = View.GONE
+        lyric.text = ""
+        lyricsLines = emptyList()
         showArt(null)
         playButton.setImageResource(R.drawable.ic_play)
         playButton.contentDescription = activity.getString(R.string.cd_play)
@@ -274,8 +306,8 @@ class NowPlayingController(private val activity: Activity, root: View) {
         }
         val current = controller
         when {
-            // No session yet (e.g. right after start-up): resume the last player, open Spotify only if that fails.
-            current == null -> AutoStart.playOrOpen(activity) { AppLauncher.startPackage(activity, SPOTIFY) }
+            // No session yet (e.g. right after start-up): resume the last player, open Obsidian Music only if that fails.
+            current == null -> AutoStart.playOrOpen(activity) { openObsidianMusic() }
             current.isPlaying -> current.transportControls.pause()
             else -> current.transportControls.play()
         }
@@ -300,7 +332,15 @@ class NowPlayingController(private val activity: Activity, root: View) {
                 // Fall through to launching the app directly.
             }
         }
-        AppLauncher.startPackage(activity, current?.packageName ?: SPOTIFY)
+        if (current == null) {
+            openObsidianMusic()
+        } else {
+            AppLauncher.startPackage(activity, current.packageName)
+        }
+    }
+
+    private fun openObsidianMusic() {
+        AppLauncher.start(activity, Intent(activity, MusicActivity::class.java))
     }
 
     private fun hasListenerAccess(): Boolean {
@@ -325,6 +365,7 @@ class NowPlayingController(private val activity: Activity, root: View) {
     }
 
     private companion object {
+        const val OBSIDIAN_PACKAGE = "com.obsidian.carlauncher"
         const val SPOTIFY = "com.spotify.music"
         const val NWD_RADIO = "com.nwd.radio"
         const val NWD_MUSIC = "com.nwd.android.music.ui"

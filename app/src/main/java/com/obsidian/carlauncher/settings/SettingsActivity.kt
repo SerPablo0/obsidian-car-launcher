@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.ProgressBar
 import android.widget.Toast
 import android.view.ContextThemeWrapper
 import android.widget.RadioButton
@@ -110,6 +111,7 @@ class SettingsActivity : Activity() {
         findViewById<TextView>(R.id.diagnostics_nwd_media).text = buildString {
             append(NwdMedia.diagnostics(this@SettingsActivity).ifEmpty { getString(R.string.settings_diagnostics_empty) })
             if (resumeLog.isNotEmpty()) append("\n\n").append(getString(R.string.settings_diagnostics_resume)).append('\n').append(resumeLog)
+            append("\n\n").append("GPS diagnostics:").append('\n').append(TripComputer.gpsDiagnostics(this@SettingsActivity))
         }
         renderBar()
         renderMemory()
@@ -307,33 +309,61 @@ class SettingsActivity : Activity() {
         val version = findViewById<TextView>(R.id.update_version)
         val status = findViewById<TextView>(R.id.update_status)
         val button = findViewById<Button>(R.id.update_button)
+        val progress = findViewById<ProgressBar>(R.id.update_progress)
         val installed = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         version.text = getString(R.string.settings_update_version, installed)
 
-        button.setOnClickListener {
+        val checkListener = View.OnClickListener {
             button.isEnabled = false
             status.setText(R.string.settings_update_checking)
+            progress.visibility = View.GONE
             Updater.check { release, error ->
                 button.isEnabled = true
                 when {
                     release == null -> status.text = getString(R.string.settings_update_failed, error)
                     !Updater.isNewer(release.version, installed) -> status.setText(R.string.settings_update_latest)
-                    else -> offerInstall(release, status, button)
+                    else -> offerDownload(release, status, button, progress, installed)
                 }
             }
         }
+        button.setOnClickListener(checkListener)
     }
 
-    private fun offerInstall(release: Updater.Release, status: TextView, button: Button) {
+    private fun offerDownload(release: Updater.Release, status: TextView, button: Button, progress: ProgressBar, installed: String) {
         status.text = getString(R.string.settings_update_available, release.version, release.notes.trim())
-        button.text = getString(R.string.settings_update_install, release.version)
+        button.text = getString(R.string.settings_update_download, release.version)
+        button.isEnabled = true
         button.setOnClickListener {
             button.isEnabled = false
-            status.setText(R.string.settings_update_installing)
-            Updater.install(this, release) { ok, error ->
-                // Reached only if the install did not replace and restart the app.
-                button.isEnabled = true
-                if (!ok) status.text = getString(R.string.settings_update_install_failed, error)
+            progress.visibility = View.VISIBLE
+            progress.progress = 0
+            status.text = getString(R.string.settings_update_downloading, 0)
+            Updater.download(this, release, { pct -> runOnUiThread { progress.progress = pct; status.text = getString(R.string.settings_update_downloading, pct) } }) { file, error ->
+                runOnUiThread {
+                    if (file == null) {
+                        progress.visibility = View.GONE
+                        status.text = getString(R.string.settings_update_failed, error)
+                        button.isEnabled = true
+                        button.text = getString(R.string.settings_update_check)
+                        button.setOnClickListener { bindUpdates() }
+                    } else {
+                        progress.progress = 100
+                        status.text = getString(R.string.settings_update_downloaded, release.version)
+                        button.text = getString(R.string.settings_update_install, release.version)
+                        button.isEnabled = true
+                        button.setOnClickListener {
+                            button.isEnabled = false
+                            progress.visibility = View.GONE
+                            status.setText(R.string.settings_update_installing)
+                            Updater.install(this, file) { ok, err ->
+                                runOnUiThread {
+                                    button.isEnabled = true
+                                    if (!ok) status.text = getString(R.string.settings_update_install_failed, err)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -398,6 +428,7 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         appLoader.shutdownNow()
+        speedometer.stop()
         super.onDestroy()
     }
 

@@ -55,15 +55,51 @@ object Updater {
      * Downloads the APK into app storage and installs it with `pm install -r`.
      * On success the system replaces this app, so [onDone] usually only runs on failure.
      */
-    fun install(context: Context, release: Release, onDone: (Boolean, String?) -> Unit) {
+    /** Downloads the release APK into app cache, reporting progress 0..100. [onDone] gets the file, or null with a reason. */
+    fun download(context: Context, release: Release, onProgress: (Int) -> Unit, onDone: (File?, String?) -> Unit) {
         val appContext = context.applicationContext
         worker.execute {
             val file = File(appContext.cacheDir, APK_NAME)
             val error = try {
-                httpGet(release.apkUrl).use { input -> file.outputStream().use { input.copyTo(it) } }
-                // adbd runs as root, so it can read the file straight from our cache directory.
-                // A successful install kills this app together with its adb connection, so nothing
-                // after `pm install` runs; the new version opens the home screen itself (UpdateReceiver).
+                val connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "ObsidianLauncher")
+                }
+                connection.connect()
+                if (connection.responseCode !in 200..299) throw IllegalStateException("HTTP ${connection.responseCode}")
+                val total = connection.contentLengthLong
+                connection.inputStream.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(8192)
+                        var downloaded = 0L
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (total > 0) onProgress(((downloaded * 100) / total).toInt().coerceIn(0, 100))
+                        }
+                    }
+                }
+                connection.disconnect()
+                null
+            } catch (e: Exception) {
+                file.delete()
+                e.message ?: e.javaClass.simpleName
+            }
+            mainHandler.post { onDone(if (error == null) file else null, error) }
+        }
+    }
+
+    /**
+     * Installs an already-downloaded APK with `pm install -r` through the root shell.
+     * On success the system replaces this app, so [onDone] usually only runs on failure.
+     */
+    fun install(context: Context, file: File, onDone: (Boolean, String?) -> Unit) {
+        val appContext = context.applicationContext
+        worker.execute {
+            val error = try {
                 val result = RootShell.runBlocking(appContext, listOf("pm install -r '${file.absolutePath}'"))
                 when {
                     result == null -> "system access is not available"

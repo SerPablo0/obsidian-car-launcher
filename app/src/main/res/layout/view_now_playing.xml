@@ -84,7 +84,18 @@
             android:textColor="@color/text_secondary"
             android:textSize="19sp" />
 
-        <!-- 32dp to touch, with the 4dp line centred: the card keeps its old spacing. -->
+        <TextView
+            android:id="@+id/lyric"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:singleLine="false"
+            android:textColor="?attr/obsAccent"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
         <com.obsidian.carlauncher.widget.LineProgressView
             android:id="@+id/progress"
             android:layout_width="match_parent"

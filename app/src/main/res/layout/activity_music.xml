@@ -134,6 +134,12 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/music_lyrics_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/music_status_box"
             android:layout_width="match_parent"
@@ -255,6 +261,16 @@
             android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/music_player_lyrics"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_round_button"
+                android:contentDescription="@string/music_lyrics"
+                android:padding="13dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_music" />
 
             <ImageButton
                 android:id="@+id/music_player_shuffle"

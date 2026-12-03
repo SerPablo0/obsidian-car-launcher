@@ -1,13 +1,16 @@
 package com.obsidian.carlauncher
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.widget.TextView
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.widget.PopupMenu
-import android.widget.TextView
 import com.obsidian.carlauncher.maintenance.Maintenance
 import com.obsidian.carlauncher.apps.AppDrawer
 import com.obsidian.carlauncher.bar.BarControl
@@ -26,9 +29,17 @@ class HomeActivity : Activity() {
     private lateinit var drawer: AppDrawer
     private lateinit var idleClock: IdleClock
     private lateinit var speedCard: SpeedCard
+    private lateinit var systemStatus: TextView
     private lateinit var appliedAccent: Accent
+    private val statusHandler = Handler(Looper.getMainLooper())
     /** Between onResume and onPause; driving mode only opens by itself over the home screen. */
     private var inFront = false
+    private val statusTicker = object : Runnable {
+        override fun run() {
+            refreshSystemStatus()
+            statusHandler.postDelayed(this, STATUS_REFRESH_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedAccent = Accent.current(this)
@@ -48,6 +59,8 @@ class HomeActivity : Activity() {
         AutoStart.runIfNeeded(this)
         TripComputer.start(this)
         speedCard = SpeedCard(this, findViewById(R.id.speed_block), onDriving = ::autoOpenDriveMode)
+        systemStatus = findViewById(R.id.system_status)
+        refreshSystemStatus()
 
         val clockBlock = findViewById<View>(R.id.clock_block)
         clockBlock.setOnClickListener { openDriveMode() }
@@ -61,12 +74,15 @@ class HomeActivity : Activity() {
         super.onStart()
         nowPlaying.start()
         speedCard.start()
+        refreshSystemStatus()
+        statusHandler.postDelayed(statusTicker, STATUS_REFRESH_MS)
         // Gives the bar service time to bind after boot before judging that it is missing.
         root.postDelayed(barGuard, BAR_GUARD_DELAY_MS)
     }
 
     override fun onStop() {
         root.removeCallbacks(barGuard)
+        statusHandler.removeCallbacks(statusTicker)
         nowPlaying.stop()
         speedCard.stop()
         super.onStop()
@@ -93,6 +109,20 @@ class HomeActivity : Activity() {
 
     private val askLocation = Runnable { TripComputer.requestPermissionOnce(this) }
 
+    private fun refreshSystemStatus() {
+        val am = getSystemService(ActivityManager::class.java)
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        val availMb = info.availMem / (1024 * 1024)
+        val totalMb = info.totalMem / (1024 * 1024)
+        val temp = BootOptimizer.cpuTemperature()
+        val load = try { java.io.File("/proc/loadavg").readText().trim().split(' ').firstOrNull() } catch (e: Exception) { null }
+        systemStatus.text = buildString {
+            append("RAM ").append(availMb).append("/").append(totalMb).append(" MB")
+            temp?.let { append("  ·  ").append(it).append("°C") }
+            load?.let { append("  ·  load ").append(it) }
+        }
+    }
     private fun openDriveMode() {
         AppLauncher.start(this, Intent(this, DriveActivity::class.java))
     }
@@ -182,6 +212,7 @@ class HomeActivity : Activity() {
     private companion object {
         const val CAR_SETTINGS_PACKAGE = "com.android.car.setting"
         const val BAR_GUARD_DELAY_MS = 10_000L
+        const val STATUS_REFRESH_MS = 5_000L
         // The in-app updater reopens the home screen a moment after installing, which closed a
         // question asked straight away; waiting a little lets it settle first.
         const val ASK_LOCATION_DELAY_MS = 3_000L
