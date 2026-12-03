@@ -26,6 +26,18 @@
             android:textSize="40sp" />
 
         <ImageButton
+            android:id="@+id/music_eq"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/bg_tile"
+            android:contentDescription="@string/eq_title"
+            android:padding="19dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_eq"
+            android:tint="?attr/obsAccent" />
+
+        <ImageButton
             android:id="@+id/music_close"
             android:layout_width="64dp"
             android:layout_height="64dp"

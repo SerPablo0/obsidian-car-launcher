@@ -14,6 +14,7 @@ import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import com.obsidian.carlauncher.music.eq.AudioFx
 import java.io.IOException
 
 /**
@@ -38,6 +39,7 @@ object MusicPlayer {
     /** When switching the car off paused the music; 0 otherwise. */
     private var pausedForSleepAt = 0L
     private var player: MediaPlayer? = null
+    private var audioSession = 0
     private var session: MediaSession? = null
     private var focusRequest: AudioFocusRequest? = null
     private var resumeOnFocusGain = false
@@ -217,9 +219,14 @@ object MusicPlayer {
         val song = order.getOrNull(newPosition)?.let(queue::getOrNull) ?: return
         player?.release()
         position = newPosition
+        // One audio session for every song keeps the equalizer attached from track to track.
+        if (audioSession == 0) {
+            audioSession = context.getSystemService(AudioManager::class.java).generateAudioSessionId()
+        }
         player = try {
             MediaPlayer().apply {
                 setAudioAttributes(AUDIO_ATTRIBUTES)
+                setAudioSessionId(audioSession)
                 setDataSource(song.file.path)
                 setOnCompletionListener { onSongEnded() }
                 prepare()
@@ -227,6 +234,7 @@ object MusicPlayer {
         } catch (e: IOException) {
             null
         }
+        if (player != null) AudioFx.attach(context, audioSession)
         if (player == null) {
             // An unreadable file (deleted meanwhile) is skipped rather than stopping the list.
             if (newPosition + 1 < order.size) load(newPosition + 1, autoplay) else notifyListeners()

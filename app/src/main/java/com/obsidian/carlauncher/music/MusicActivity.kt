@@ -25,6 +25,7 @@ import com.obsidian.carlauncher.Accent
 import com.obsidian.carlauncher.AppLauncher
 import com.obsidian.carlauncher.R
 import com.obsidian.carlauncher.drive.setTextIfChanged
+import com.obsidian.carlauncher.music.eq.EqualizerActivity
 import com.obsidian.carlauncher.widget.LineProgressView
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.net.SocketTimeoutException
@@ -108,6 +109,7 @@ class MusicActivity : Activity() {
             adapter = this@MusicActivity.adapter
         }
         findViewById<View>(R.id.music_close).setOnClickListener { finish() }
+        findViewById<View>(R.id.music_eq).setOnClickListener { startActivity(Intent(this, EqualizerActivity::class.java)) }
         findViewById<View>(R.id.music_search_go).setOnClickListener { runSearch() }
         search.setOnEditorActionListener { _, actionId, event ->
             // Some keyboards send Enter instead of their search key.

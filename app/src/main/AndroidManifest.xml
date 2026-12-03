@@ -78,6 +78,12 @@
         </activity>
 
         <activity
+            android:name=".music.eq.EqualizerActivity"
+            android:exported="false"
+            android:screenOrientation="nosensor"
+            android:taskAffinity="com.obsidian.carlauncher.music" />
+
+        <activity
             android:name=".drive.DriveActivity"
             android:excludeFromRecents="true"
             android:exported="false"

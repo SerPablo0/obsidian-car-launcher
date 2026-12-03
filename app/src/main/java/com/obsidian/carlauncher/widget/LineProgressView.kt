@@ -59,6 +59,9 @@ class LineProgressView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** Called on every move of a drag, for settings that should follow the finger live. */
+    var onScrub: ((Float) -> Unit)? = null
+
     /** While true, the owner should not move [fraction] with playback. */
     var isDragging = false
         private set
@@ -85,8 +88,12 @@ class LineProgressView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 fraction = fractionAt(event.x)
                 invalidate()
+                onScrub?.invoke(fraction)
             }
-            MotionEvent.ACTION_MOVE -> if (isDragging) fraction = fractionAt(event.x)
+            MotionEvent.ACTION_MOVE -> if (isDragging) {
+                fraction = fractionAt(event.x)
+                onScrub?.invoke(fraction)
+            }
             MotionEvent.ACTION_UP -> if (isDragging) {
                 isDragging = false
                 fraction = fractionAt(event.x)

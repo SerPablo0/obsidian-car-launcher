@@ -242,4 +242,22 @@
     <string name="cd_repeat_off">Repeat: off</string>
     <string name="cd_repeat_all">Repeat: all songs</string>
     <string name="cd_repeat_one">Repeat: this song</string>
+    <string name="eq_title">Equalizer</string>
+    <string name="eq_scope">Shapes the sound of Obsidian Music</string>
+    <string name="eq_enable">Equalizer on</string>
+    <string name="eq_preamp">Preamp</string>
+    <string name="eq_balance">Balance</string>
+    <string name="eq_balance_centre">Centre</string>
+    <string name="eq_balance_left">Left %1$d%%</string>
+    <string name="eq_balance_right">Right %1$d%%</string>
+    <string name="eq_db">%1$s dB</string>
+    <string name="eq_protection">Speaker protection</string>
+    <string name="eq_protection_desc">Takes the strongest boost off the overall level and adds a limiter, so heavy bass does not clip or distort big speakers. Turn the volume up a little instead.</string>
+    <string name="eq_basic_note">This screen\'s sound system offers a basic equalizer only. The curve is matched as closely as it allows; preamp, balance and speaker protection are not available.</string>
+    <string name="eq_custom">Custom</string>
+    <string name="eq_save">Save preset</string>
+    <string name="eq_save_title">Save the curve as a preset</string>
+    <string name="eq_save_hint">Name, for example Highway</string>
+    <string name="eq_reset">Reset</string>
+    <string name="eq_delete_title">Delete preset “%1$s”?</string>
 </resources>
