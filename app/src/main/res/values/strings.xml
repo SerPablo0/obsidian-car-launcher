@@ -100,6 +100,9 @@
     <string name="settings_update_install_failed">Install failed: %1$s</string>
     <string name="settings_update_check">Check for updates</string>
     <string name="settings_update_install">Install %1$s</string>
+    <string name="settings_update_download">Download %1$s</string>
+    <string name="settings_update_downloading">Downloading… %1$d%%</string>
+    <string name="settings_update_downloaded">Downloaded %1$s. Tap Install to apply.</string>
     <string name="maintenance_oil">Oil change</string>
     <string name="maintenance_air_filter">Air filter</string>
     <string name="maintenance_tires">Tire rotation</string>
@@ -238,6 +241,12 @@
     <string name="music_delete">Delete</string>
     <string name="cd_download">Download</string>
     <string name="music_shuffle_all">Shuffle all</string>
+    <string name="music_lyrics">Lyrics</string>
+    <string name="music_lyrics_download">Download lyrics</string>
+    <string name="music_lyrics_downloading">Downloading lyrics…</string>
+    <string name="music_lyrics_not_found">No lyrics found for this song.</string>
+    <string name="music_lyrics_saved">Lyrics saved.</string>
+    <string name="music_lyrics_failed">Lyrics download failed: %1$s</string>
     <string name="cd_shuffle">Shuffle</string>
     <string name="cd_repeat_off">Repeat: off</string>
     <string name="cd_repeat_all">Repeat: all songs</string>

@@ -52,6 +52,20 @@
                     android:format24Hour="EEEE, d MMMM"
                     android:textColor="@color/text_secondary"
                     android:textSize="24sp" />
+
+                <!-- Small system status: RAM + temperature. -->
+                <TextView
+                    android:id="@+id/system_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_tile"
+                    android:paddingStart="8dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="4dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <Space
@@ -100,8 +114,8 @@
                     android:textSize="17sp"
                     android:visibility="gone" />
             </LinearLayout>
-        </LinearLayout>
 
+        </LinearLayout>
         <TextView
             android:id="@+id/maintenance_banner"
             android:layout_width="wrap_content"

@@ -94,6 +94,14 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="15sp" />
 
+                <ProgressBar
+                    android:id="@+id/update_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:visibility="gone" />
+
                 <Button
                     android:id="@+id/update_button"
                     android:layout_width="wrap_content"
@@ -409,6 +417,45 @@
                     android:textColor="@color/warning"
                     android:textSize="16sp"
                     android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/speedometer_diagnostics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="@color/text_secondary"
+                    android:textIsSelectable="true"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/speedometer_fix_gps"
+                        android:layout_width="wrap_content"
+                        android:layout_height="56dp"
+                        android:text="Restart GPS service"
+                        android:textSize="16sp" />
+
+                    <Button
+                        android:id="@+id/speedometer_copy_diag"
+                        android:layout_width="wrap_content"
+                        android:layout_height="56dp"
+                        android:layout_marginStart="12dp"
+                        android:text="Copy diagnostics"
+                        android:textSize="16sp" />
+
+                    <Button
+                        android:id="@+id/speedometer_test_serial"
+                        android:layout_width="wrap_content"
+                        android:layout_height="56dp"
+                        android:layout_marginStart="12dp"
+                        android:text="Test GPS serial"
+                        android:textSize="16sp" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/speed_limit_row"

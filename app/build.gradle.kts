@@ -15,8 +15,8 @@ android {
         // types other than TYPE_APPLICATION_OVERLAY, and the bar needs NWD's reserved type 2407.
         // The stock NWD bar does the same (targetSdkVersion 19).
         targetSdk = 25
-        versionCode = 28
-        versionName = "0.14.0"
+        versionCode = 56
+        versionName = "0.16.0"
     }
 
     buildTypes {
@@ -47,6 +47,9 @@ android {
 
 dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // Fused location (Google Play Services) — the firmware blocks direct LocationManager fixes
+    // for non-GMS apps, so prefer the fused provider that Maps uses.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     // Pure-Kotlin ADB client, used to reach the head unit's root adbd over loopback.
     implementation("dev.mobile:dadb:2.0.0")
     // Searches YouTube Music and finds a song's audio stream for the Music screen (GPL-3.0).

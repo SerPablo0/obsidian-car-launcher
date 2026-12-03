@@ -18,10 +18,11 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.Toast
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.obsidian.carlauncher.Accent
+import androidx.recyclerview.widget.RecyclerView
 import com.obsidian.carlauncher.AppLauncher
 import com.obsidian.carlauncher.R
 import com.obsidian.carlauncher.drive.setTextIfChanged
@@ -30,6 +31,7 @@ import com.obsidian.carlauncher.widget.LineProgressView
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.io.File
 import java.util.concurrent.Executors
 
 /** Search YouTube Music, save songs to the head unit, and play the saved ones. */
@@ -61,6 +63,10 @@ class MusicActivity : Activity() {
     private lateinit var shuffleAll: View
 
     private val adapter = SongAdapter(onTap = ::onTap, onLongPress = ::onLongPress)
+    private val lyricsAdapter = LyricsAdapter()
+    private var lyricsVisible = false
+    private var lyricsLines: List<Lyrics.Line> = emptyList()
+    private var lyricsSongFile: File? = null
     private val searcher = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val refresh: () -> Unit = { render() }
@@ -68,6 +74,12 @@ class MusicActivity : Activity() {
         override fun run() {
             renderProgress()
             main.postDelayed(this, PROGRESS_INTERVAL_MS)
+        }
+    }
+    private val lyricsTicker = object : Runnable {
+        override fun run() {
+            syncLyrics()
+            main.postDelayed(this, LYRICS_TICK_MS)
         }
     }
 
@@ -108,6 +120,10 @@ class MusicActivity : Activity() {
             layoutManager = LinearLayoutManager(this@MusicActivity)
             adapter = this@MusicActivity.adapter
         }
+        findViewById<RecyclerView>(R.id.music_lyrics_list).apply {
+            layoutManager = LinearLayoutManager(this@MusicActivity)
+            adapter = lyricsAdapter
+        }
         findViewById<View>(R.id.music_close).setOnClickListener { finish() }
         findViewById<View>(R.id.music_eq).setOnClickListener { startActivity(Intent(this, EqualizerActivity::class.java)) }
         findViewById<View>(R.id.music_search_go).setOnClickListener { runSearch() }
@@ -126,6 +142,7 @@ class MusicActivity : Activity() {
         findViewById<View>(R.id.music_player_previous).setOnClickListener { MusicPlayer.previous() }
         playerPlay.setOnClickListener { MusicPlayer.toggle() }
         findViewById<View>(R.id.music_player_next).setOnClickListener { MusicPlayer.next() }
+        findViewById<View>(R.id.music_player_lyrics).setOnClickListener { toggleLyrics() }
         playerShuffle.setOnClickListener { MusicPlayer.toggleShuffle(this) }
         playerRepeat.setOnClickListener { MusicPlayer.cycleRepeat(this) }
         shuffleAll.setOnClickListener { MusicPlayer.playShuffled(this, saved) }
@@ -146,12 +163,14 @@ class MusicActivity : Activity() {
         reloadSaved()
         render()
         main.post(progressTicker)
+        main.post(lyricsTicker)
     }
 
     override fun onStop() {
         SongDownloads.removeListener(refresh)
         MusicPlayer.removeListener(refresh)
         main.removeCallbacks(progressTicker)
+        main.removeCallbacks(lyricsTicker)
         super.onStop()
     }
 
@@ -251,6 +270,14 @@ class MusicActivity : Activity() {
         statusAction.setText(R.string.music_storage_allow)
 
         val current = MusicPlayer.current
+        if (lyricsVisible && current?.file != lyricsSongFile) {
+            lyricsVisible = false
+            lyricsLines = emptyList()
+            lyricsSongFile = null
+            findViewById<View>(R.id.music_lyrics_list).visibility = View.GONE
+            findViewById<View>(R.id.music_list).visibility = View.VISIBLE
+            main.removeCallbacks(lyricsTicker)
+        }
         playerBar.visibility = if (current == null) View.GONE else View.VISIBLE
         if (current != null) {
             playerTitle.text = current.title
@@ -281,6 +308,95 @@ class MusicActivity : Activity() {
         if (!playerProgress.isDragging) playerProgress.fraction = if (total > 0) elapsed.toFloat() / total else 0f
         playerPosition.setTextIfChanged(Music.formatDuration(elapsed / 1000L).ifEmpty { "0:00" })
         playerDuration.setTextIfChanged(Music.formatDuration(total / 1000L))
+    }
+
+    private fun toggleLyrics() {
+        val current = MusicPlayer.current ?: return
+        if (lyricsVisible) {
+            lyricsVisible = false
+            findViewById<View>(R.id.music_lyrics_list).visibility = View.GONE
+            findViewById<View>(R.id.music_list).visibility = View.VISIBLE
+            main.removeCallbacks(lyricsTicker)
+            return
+        }
+        // Already cached → show immediately.
+        val cached = Lyrics.load(this, current)
+        if (cached != null) {
+            showLyrics(cached.lines.ifEmpty { listOf(Lyrics.Line(0, cached.plain ?: "")) })
+            return
+        }
+        // Not cached → download.
+        val songAtStart = current
+        findViewById<View>(R.id.music_player_lyrics).isEnabled = false
+        Toast.makeText(this, getString(R.string.music_lyrics_downloading), Toast.LENGTH_SHORT).show()
+        Lyrics.download(this, current) { result, err ->
+            if (isDestroyed || isFinishing) return@download
+            if (MusicPlayer.current?.file != songAtStart.file) return@download
+            findViewById<View>(R.id.music_player_lyrics).isEnabled = true
+            if (result == null) {
+                Toast.makeText(this, getString(R.string.music_lyrics_not_found) + if (err != null) " ($err)" else "", Toast.LENGTH_LONG).show()
+            } else if (result.lines.isEmpty() && result.plain != null) {
+                Toast.makeText(this, getString(R.string.music_lyrics_saved), Toast.LENGTH_SHORT).show()
+                showPlainLyrics(result.plain)
+            } else if (result.lines.isEmpty()) {
+                Toast.makeText(this, getString(R.string.music_lyrics_not_found), Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, getString(R.string.music_lyrics_saved), Toast.LENGTH_SHORT).show()
+                showLyrics(result.lines)
+            }
+        }
+    }
+
+    private fun showLyrics(lines: List<Lyrics.Line>) {
+        lyricsLines = lines
+        lyricsSongFile = MusicPlayer.current?.file
+        lyricsAdapter.setLines(lines)
+        lyricsVisible = true
+        findViewById<View>(R.id.music_list).visibility = View.GONE
+        findViewById<View>(R.id.music_lyrics_list).visibility = View.VISIBLE
+        main.removeCallbacks(lyricsTicker)
+        main.post(lyricsTicker)
+        syncLyrics()
+    }
+
+    private fun showPlainLyrics(text: String) {
+        lyricsLines = listOf(Lyrics.Line(0, text))
+        lyricsAdapter.setLines(lyricsLines)
+        lyricsVisible = true
+        findViewById<View>(R.id.music_list).visibility = View.GONE
+        findViewById<View>(R.id.music_lyrics_list).visibility = View.VISIBLE
+    }
+
+    private fun syncLyrics() {
+        if (!lyricsVisible || lyricsLines.isEmpty()) return
+        val pos = MusicPlayer.positionMs
+        // Binary search for the current line.
+        var lo = 0
+        var hi = lyricsLines.size - 1
+        var idx = 0
+        if (pos < lyricsLines.first().timeMs) {
+            idx = 0
+        } else {
+            // find largest timeMs <= pos
+            var left = 0
+            var right = lyricsLines.size - 1
+            while (left <= right) {
+                val mid = (left + right) / 2
+                if (lyricsLines[mid].timeMs <= pos) {
+                    idx = mid
+                    left = mid + 1
+                } else {
+                    right = mid - 1
+                }
+            }
+        }
+        val prev = lyricsAdapter.currentIndex()
+        if (idx != prev) {
+            lyricsAdapter.setCurrentIndex(idx)
+            // Auto-scroll to keep current line centered.
+            val lm = findViewById<RecyclerView>(R.id.music_lyrics_list).layoutManager as LinearLayoutManager
+            lm.scrollToPositionWithOffset(idx, findViewById<RecyclerView>(R.id.music_lyrics_list).height / 3)
+        }
     }
 
     private fun onTap(row: SongRow) {
@@ -323,6 +439,7 @@ class MusicActivity : Activity() {
     private companion object {
         const val REQUEST_STORAGE = 51
         const val PROGRESS_INTERVAL_MS = 500L
+        const val LYRICS_TICK_MS = 80L
         const val PROGRESS_LINE_DP = 4
     }
 }
